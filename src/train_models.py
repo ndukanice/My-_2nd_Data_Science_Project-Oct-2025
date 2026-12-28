@@ -53,7 +53,7 @@ def train_and_eval(clf: Pipeline, X_tr, y_tr, X_te, y_te, name: str):
     }
     
     # Save model
-    dump(clf, MODELS_DIR / f"{name}.pkl")
+    dump(clf, MODELS_DIR / f"{name}.pkl", compress=3)
     print(f"{name}: {metrics}")
     return metrics
 
