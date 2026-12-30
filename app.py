@@ -597,7 +597,7 @@ with tab_clv:
     clv_contract = df_full.groupby('Contract').agg({
         'CLV': ['mean', 'median', 'count'],
         'Churn': 'mean'
-    }).round(2)
+    })
     clv_contract.columns = ['Mean CLV', 'Median CLV', 'Customer Count', 'Churn Rate']
     clv_contract['Churn Rate'] = (clv_contract['Churn Rate'] * 100).round(1)
     
@@ -648,52 +648,63 @@ with tab_insights:
     
     col1, col2 = st.columns([2, 1])
     
+    # Every figure on this tab is calculated from the dataset.
+    def churn_pct(mask):
+        return f"{df_full.loc[mask, 'Churn'].mean() * 100:.1f}%"
+
+    contract = df_full['Contract']
+    fiber = df_full['InternetService'] == 'Fiber optic'
+    support = df_full['TechSupport']
+    top_clv = df_full['CLV'] > df_full['CLV'].quantile(0.75)
+    many_services = df_full['services_count'] >= 5
+
+    monthly_churn = churn_pct(contract == 'Month-to-month')
+    fiber_no_support_churn = churn_pct(fiber & (support == 'No'))
+    new_churn = churn_pct(df_full['tenure'] <= 6)
+    top_clv_churn = churn_pct(top_clv)
+
     with col1:
-        st.markdown("""
+        st.markdown(f"""
         #### 🎯 Key Findings
         
-        1. **High-Risk Segments**
-           - Month-to-month contracts have **highest churn** (~42%)
-           - Fiber optic users without tech support are **vulnerable**
-           - New customers (0-6 months tenure) need immediate attention
+        1. **Who leaves most**
+           - Month-to-month customers: **{monthly_churn}** left, against {churn_pct(contract == 'One year')} on one-year and {churn_pct(contract == 'Two year')} on two-year contracts
+           - Fiber optic without tech support: **{fiber_no_support_churn}** left, against {churn_pct(fiber & (support == 'Yes'))} with it
+           - First 6 months: **{new_churn}** left, against {churn_pct(df_full['tenure'] > 24)} after two years
         
-        2. **Retention Opportunities**
-           - Converting month-to-month → annual contracts reduces churn by **~25%**
-           - Tech support adoption decreases churn by **~15%**
-           - Customers with multiple services show **30% lower** churn
+        2. **Who stays**
+           - Customers with 5 or more services: **{churn_pct(many_services)}** left, against {churn_pct(~many_services)} with fewer
         
-        3. **CLV Optimization**
-           - High-CLV customers (top quartile) churn at **~18%**
-           - Premium retention efforts should target these segments first
-           - ROI on retention: $500-$2000 per saved high-value customer
+        3. **Customer value**
+           - The top quarter by CLV: **{top_clv_churn}** left, against {churn_pct(~top_clv)} of everyone else
+           - CLV here is based on contract length, so this gap is partly built in
         """)
         
         st.markdown("---")
         
-        st.markdown("""
-        #### 📊 Recommended Actions
+        st.markdown(f"""
+        #### 📊 Suggested Actions
         
-        | Priority | Action | Target Segment | Expected Impact |
-        |----------|--------|---------------|----------------|
-        | 🔴 High | Proactive outreach | High CLV + High Risk | -20% churn |
-        | 🟡 Medium | Contract upgrade offers | Month-to-month users | -15% churn |
-        | 🟢 Low | Loyalty rewards | Long-tenure customers | +10% retention |
+        | Priority | Target segment | Action to try | Churn rate now |
+        |----------|----------------|---------------|----------------|
+        | 🔴 High | First 6 months | Welcome calls and early check-ins | {new_churn} |
+        | 🔴 High | Fiber optic without tech support | Offer a tech support trial | {fiber_no_support_churn} |
+        | 🟡 Medium | Month-to-month | Offer a longer contract | {monthly_churn} |
+        | 🟢 Low | Top quarter by CLV | Loyalty rewards | {top_clv_churn} |
         """)
+        st.caption("These rates show which groups leave more often, not why. "
+                   "Test an action on a random group before expecting it to reduce churn.")
     
     with col2:
         st.markdown("#### 🎨 Quick Stats")
         
-        # High-risk high-value customers
-        high_risk_high_value = df_full[
-            (df_full['CLV'] > df_full['CLV'].quantile(0.75)) & 
-            (df_full['Churn'] == 1)
-        ]
+        # High-value customers who have already left
+        lost_high_value = df_full[top_clv & (df_full['Churn'] == 1)]
         
         st.metric(
-            "🚨 High-Risk Premium Customers",
-            f"{len(high_risk_high_value):,}",
-            delta=f"-${high_risk_high_value['CLV'].sum():,.0f} at risk",
-            delta_color="inverse"
+            "🚨 High-Value Customers Who Left",
+            f"{len(lost_high_value):,}",
+            delta=f"-${lost_high_value['CLV'].sum():,.0f} estimated CLV"
         )
         
         # Contract distribution
@@ -709,7 +720,7 @@ with tab_insights:
         
         # Churn by tenure
         st.markdown("#### 📅 Churn by Tenure")
-        tenure_churn = df_full.groupby('tenure_bucket')['Churn'].mean() * 100
+        tenure_churn = df_full.groupby('tenure_bucket')['Churn'].mean().reindex(['0-6m', '6-12m', '12-24m', '24m+']) * 100
         fig_tenure = px.bar(
             x=tenure_churn.index,
             y=tenure_churn.values,
